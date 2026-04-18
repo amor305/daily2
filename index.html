@@ -1,0 +1,575 @@
+import React, { useState, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Home, Calendar, Download, ChevronLeft, ChevronRight, Search, X, Pencil } from 'lucide-react';
+
+const moods = [
+  { emoji: "😌", label: "平静" },
+  { emoji: "😊", label: "开心" },
+  { emoji: "😔", label: "低落" },
+  { emoji: "😤", label: "烦躁" },
+  { emoji: "🥱", label: "疲惫" },
+  { emoji: "🤔", label: "思考" },
+  { emoji: "🥰", label: "温暖" },
+  { emoji: "😶", label: "说不清" },
+];
+
+const prompts = [
+  "今天，有什么想对自己说的吗",
+  "此刻的你，感觉怎么样",
+  "今天有什么小事让你停了一下",
+  "如果用一个词形容今天，会是什么",
+];
+
+const getDateKey = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const formatDate = (key) => {
+  const [y, m, d] = key.split('-');
+  return `${y}年${parseInt(m)}月${parseInt(d)}日`;
+};
+
+const initialEntries = {
+  '2026-04-05': {
+    text: '傍晚出门散步，看到路边的樱花已经开了大半。风一吹，花瓣落了一地。站在那看了很久，什么也没想。',
+    mood: 0,
+    fragments: [{ text: '樱花开了', time: '17:40' }],
+  },
+  '2026-04-10': {
+    text: '今天去了一家很安静的咖啡店，窗边有一束光刚好落在桌上。点了一杯热拿铁，什么也没做，就坐着看外面的人来人往。',
+    mood: 6,
+    fragments: [{ text: '窗边的光很好看', time: '14:20' }],
+  },
+  '2026-04-13': {
+    text: '和朋友聊了很久，说到小时候的事情。原来我们记得的细节完全不一样，同一件事在各自的记忆里变成了不同的故事。记忆真的很不可靠，但也因此很有趣。',
+    mood: 1,
+    fragments: [
+      { text: '朋友说的那句话很有意思', time: '19:45' },
+      { text: '原来那件事她完全不记得了', time: '20:10' },
+    ],
+  },
+  '2026-04-16': {
+    text: '下班路上下了一场小雨。没带伞，但也不想躲，就慢慢走回去了。到家的时候头发湿了，但心情意外地轻松。有时候淋一场雨也挺好的。',
+    mood: 6,
+    fragments: [
+      { text: '雨后的空气真好闻', time: '18:30' },
+      { text: '鞋子湿了但无所谓', time: '18:50' },
+    ],
+  },
+};
+
+const s = {
+  bg: '#f8f6f1',
+  card: '#ffffff',
+  t1: '#2c2a27',
+  t2: '#7a7672',
+  t3: '#b5b0a9',
+  accent: '#7c9a82',
+  accentBg: '#eef3ef',
+  border: '#e8e4de',
+  shadow: '0 1px 4px rgba(44,42,39,0.05)',
+};
+
+export default function DiaryApp() {
+  const [view, setView] = useState('home');
+  const [entries, setEntries] = useState(initialEntries);
+  const [text, setText] = useState('');
+  const [selectedMood, setSelectedMood] = useState(null);
+  const [fragments, setFragments] = useState([]);
+  const [fragmentInput, setFragmentInput] = useState('');
+  const [calMonth, setCalMonth] = useState(() => new Date());
+  const [viewingDate, setViewingDate] = useState(null);
+  const [saved, setSaved] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [editText, setEditText] = useState('');
+  const [editMood, setEditMood] = useState(null);
+  const [editFragments, setEditFragments] = useState([]);
+  const [editFragmentInput, setEditFragmentInput] = useState('');
+  const [showExportModal, setShowExportModal] = useState(false);
+
+  const today = new Date();
+  const todayKey = getDateKey(today);
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+  const dateStr = `${today.getMonth() + 1}月${today.getDate()}日`;
+  const dayStr = `星期${weekdays[today.getDay()]}`;
+  const prompt = useMemo(() => prompts[Math.floor(Math.random() * prompts.length)], []);
+
+  const getGreeting = () => {
+    const h = today.getHours();
+    if (h < 6) return '夜深了';
+    if (h < 12) return '早上好';
+    if (h < 14) return '中午好';
+    if (h < 18) return '下午好';
+    if (h < 22) return '晚上好';
+    return '夜深了';
+  };
+
+  const calYear = calMonth.getFullYear();
+  const calMon = calMonth.getMonth();
+  const daysInMonth = new Date(calYear, calMon + 1, 0).getDate();
+  const firstDay = new Date(calYear, calMon, 1).getDay();
+  const calDays = [];
+  for (let i = 0; i < firstDay; i++) calDays.push(null);
+  for (let i = 1; i <= daysInMonth; i++) calDays.push(i);
+
+  const filteredEntryKeys = useMemo(() => {
+    if (!searchQuery.trim()) return null;
+    const q = searchQuery.toLowerCase();
+    return Object.keys(entries).filter((key) => {
+      const e = entries[key];
+      if (e.text && e.text.toLowerCase().includes(q)) return true;
+      if (e.fragments?.some((f) => f.text.toLowerCase().includes(q))) return true;
+      if (e.mood != null && moods[e.mood].label.includes(q)) return true;
+      return false;
+    });
+  }, [searchQuery, entries]);
+
+  const startWrite = () => {
+    const existing = entries[todayKey];
+    if (existing) {
+      setText(existing.text || '');
+      setSelectedMood(existing.mood ?? null);
+      setFragments(existing.fragments || []);
+    } else {
+      setText('');
+      setSelectedMood(null);
+      setFragments([]);
+    }
+    setView('write');
+  };
+
+  const goToWriteFromFragment = () => {
+    const existing = entries[todayKey];
+    setText(existing?.text || '');
+    setSelectedMood(existing?.mood ?? null);
+    setView('write');
+  };
+
+  const handleSave = () => {
+    if (text.trim() || selectedMood !== null || fragments.length > 0) {
+      setEntries((prev) => ({
+        ...prev,
+        [todayKey]: { text: text.trim(), mood: selectedMood, fragments: [...fragments] },
+      }));
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    }
+  };
+
+  const addFragment = () => {
+    if (fragmentInput.trim()) {
+      const now = new Date();
+      const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+      setFragments((prev) => [...prev, { text: fragmentInput.trim(), time }]);
+      setFragmentInput('');
+    }
+  };
+
+  const startEditing = () => {
+    if (!viewingDate || !entries[viewingDate]) return;
+    const entry = entries[viewingDate];
+    setEditText(entry.text || '');
+    setEditMood(entry.mood ?? null);
+    setEditFragments([...(entry.fragments || [])]);
+    setEditFragmentInput('');
+    setIsEditing(true);
+  };
+
+  const saveEdit = () => {
+    if (!viewingDate) return;
+    if (!editText.trim() && editMood === null && editFragments.length === 0) {
+      setEntries((prev) => {
+        const next = { ...prev };
+        delete next[viewingDate];
+        return next;
+      });
+      setIsEditing(false);
+      setView('calendar');
+      return;
+    }
+    setEntries((prev) => ({
+      ...prev,
+      [viewingDate]: { text: editText.trim(), mood: editMood, fragments: [...editFragments] },
+    }));
+    setIsEditing(false);
+  };
+
+  const addEditFragment = () => {
+    if (editFragmentInput.trim()) {
+      const now = new Date();
+      const time = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+      setEditFragments((prev) => [...prev, { text: editFragmentInput.trim(), time }]);
+      setEditFragmentInput('');
+    }
+  };
+
+  const removeEditFragment = (index) => {
+    setEditFragments((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const exportAs = (format) => {
+    setShowExportModal(false);
+    const sortedKeys = Object.keys(entries).sort();
+    if (format === 'md') {
+      let md = '# 我的日记\n\n';
+      sortedKeys.forEach((key) => {
+        const e = entries[key];
+        const moodStr = e.mood != null ? ` ${moods[e.mood].emoji}` : '';
+        md += `## ${formatDate(key)}${moodStr}\n\n`;
+        if (e.fragments?.length) {
+          e.fragments.forEach((f) => { md += `- ${f.time} ${f.text}\n`; });
+          md += '\n';
+        }
+        if (e.text) md += `${e.text}\n\n`;
+        md += '---\n\n';
+      });
+      download(md, `diary-${todayKey}.md`, 'text/markdown');
+    } else {
+      let txt = '我的日记\n\n';
+      sortedKeys.forEach((key) => {
+        const e = entries[key];
+        const moodStr = e.mood != null ? `  ${moods[e.mood].emoji} ${moods[e.mood].label}` : '';
+        txt += `${formatDate(key)}${moodStr}\n`;
+        if (e.fragments?.length) {
+          txt += '\n';
+          e.fragments.forEach((f) => { txt += `  ${f.time}  ${f.text}\n`; });
+        }
+        if (e.text) txt += `\n${e.text}\n`;
+        txt += '\n————————————\n\n';
+      });
+      download(txt, `diary-${todayKey}.txt`, 'text/plain');
+    }
+  };
+
+  const download = (content, filename, type) => {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const navTo = (v) => { setView(v); setIsEditing(false); };
+  const viewKey = view === 'detail' ? `detail-${viewingDate}-${isEditing}` : view;
+
+  const Nav = () => (
+    <div className="fixed bottom-0 left-0 right-0 flex justify-around items-center py-3 z-10" style={{ background: s.bg, borderTop: `1px solid ${s.border}` }}>
+      <button onClick={() => navTo('home')} className="flex flex-col items-center gap-0.5 px-4 py-1">
+        <Home size={18} color={view === 'home' ? s.accent : s.t3} />
+        <span className="text-xs" style={{ color: view === 'home' ? s.accent : s.t3 }}>首页</span>
+      </button>
+      <button onClick={() => navTo('calendar')} className="flex flex-col items-center gap-0.5 px-4 py-1">
+        <Calendar size={18} color={view === 'calendar' || view === 'detail' ? s.accent : s.t3} />
+        <span className="text-xs" style={{ color: view === 'calendar' || view === 'detail' ? s.accent : s.t3 }}>日历</span>
+      </button>
+      <button onClick={() => setShowExportModal(true)} className="flex flex-col items-center gap-0.5 px-4 py-1">
+        <Download size={18} color={s.t3} />
+        <span className="text-xs" style={{ color: s.t3 }}>导出</span>
+      </button>
+    </div>
+  );
+
+  const renderView = () => {
+    if (view === 'detail' && viewingDate && entries[viewingDate]) {
+      const entry = entries[viewingDate];
+      if (isEditing) {
+        return (
+          <div className="max-w-xl mx-auto px-6 py-8">
+            <div className="flex items-center justify-between mb-8">
+              <button onClick={() => setIsEditing(false)} className="text-sm" style={{ color: s.t3 }}>取消</button>
+              <p className="text-xs tracking-widest" style={{ color: s.t3 }}>编辑日记</p>
+              <button onClick={saveEdit} className="text-sm font-medium" style={{ color: s.accent }}>保存</button>
+            </div>
+            <p className="text-xs tracking-widest mb-6" style={{ color: s.t3 }}>{formatDate(viewingDate)}</p>
+            <div className="mb-6">
+              <p className="text-xs mb-3" style={{ color: s.t3 }}>心情</p>
+              <div className="flex flex-wrap gap-2">
+                {moods.map((m, i) => (
+                  <button key={i} onClick={() => setEditMood(editMood === i ? null : i)} className="px-3 py-1.5 rounded-full text-xs"
+                    style={{ background: editMood === i ? s.accentBg : s.card, border: `1px solid ${editMood === i ? s.accent : s.border}`, color: editMood === i ? s.accent : s.t2 }}>
+                    {m.emoji} {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {editFragments.length > 0 && (
+              <div className="mb-4 p-5 rounded-2xl" style={{ background: s.card, boxShadow: s.shadow }}>
+                <p className="text-xs mb-3" style={{ color: s.t3 }}>碎片</p>
+                {editFragments.map((f, i) => (
+                  <div key={i} className="flex items-center gap-3 mb-2 last:mb-0">
+                    <span className="text-xs shrink-0" style={{ color: s.t3 }}>{f.time}</span>
+                    <span className="text-sm flex-1" style={{ color: s.t2 }}>{f.text}</span>
+                    <button onClick={() => removeEditFragment(i)} className="p-1 rounded-full" style={{ background: s.accentBg }}>
+                      <X size={12} color={s.t3} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2 mb-6">
+              <input value={editFragmentInput} onChange={(e) => setEditFragmentInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addEditFragment()}
+                placeholder="添加碎片..." className="flex-1 outline-none text-sm px-4 py-2.5 rounded-xl"
+                style={{ background: s.card, border: `1px solid ${s.border}`, color: s.t1 }} />
+              <button onClick={addEditFragment} className="px-3 py-2.5 rounded-xl text-xs shrink-0"
+                style={{ background: s.accentBg, color: s.accent }}>添加</button>
+            </div>
+            <textarea value={editText} onChange={(e) => setEditText(e.target.value)}
+              className="w-full resize-none outline-none text-base font-light leading-loose rounded-2xl p-5"
+              style={{ minHeight: '200px', background: s.card, border: `1px solid ${s.border}`, color: s.t1, boxShadow: s.shadow }} />
+            <p className="text-xs mt-3 text-center" style={{ color: s.t3 }}>清空所有内容并保存将删除这篇日记</p>
+          </div>
+        );
+      }
+      return (
+        <div className="max-w-xl mx-auto px-6 py-8">
+          <div className="flex items-center justify-between mb-10">
+            <button onClick={() => navTo('calendar')} className="text-sm" style={{ color: s.t3 }}>← 返回</button>
+            <button onClick={startEditing} className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-full"
+              style={{ color: s.accent, background: s.accentBg }}>
+              <Pencil size={13} /> 编辑
+            </button>
+          </div>
+          <p className="text-xs tracking-widest mb-1" style={{ color: s.t3 }}>{formatDate(viewingDate)}</p>
+          {entry.mood != null && (
+            <span className="inline-block px-3 py-1 rounded-full text-xs mt-2 mb-8"
+              style={{ background: s.accentBg, color: s.accent }}>
+              {moods[entry.mood].emoji} {moods[entry.mood].label}
+            </span>
+          )}
+          {entry.fragments?.length > 0 && (
+            <div className="mb-8 p-5 rounded-2xl" style={{ background: s.card, boxShadow: s.shadow }}>
+              <p className="text-xs mb-3" style={{ color: s.t3 }}>碎片</p>
+              {entry.fragments.map((f, i) => (
+                <div key={i} className="flex gap-3 mb-2 last:mb-0">
+                  <span className="text-xs shrink-0 mt-0.5" style={{ color: s.t3 }}>{f.time}</span>
+                  <span className="text-sm" style={{ color: s.t2 }}>{f.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-base leading-loose font-light whitespace-pre-wrap" style={{ color: s.t1 }}>{entry.text}</p>
+        </div>
+      );
+    }
+
+    if (view === 'calendar') {
+      const entryKeysSet = new Set(filteredEntryKeys || Object.keys(entries));
+      const listKeys = filteredEntryKeys !== null
+        ? [...filteredEntryKeys].sort().reverse()
+        : Object.keys(entries).sort().reverse().slice(0, 6);
+      return (
+        <div className="max-w-xl mx-auto px-6 py-8">
+          <div className="mb-6">
+            <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl" style={{ background: s.card, border: `1px solid ${s.border}` }}>
+              <Search size={15} color={s.t3} />
+              <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索日记内容..." className="flex-1 outline-none text-sm bg-transparent" style={{ color: s.t1 }} />
+              {searchQuery && <button onClick={() => setSearchQuery('')}><X size={14} color={s.t3} /></button>}
+            </div>
+            {filteredEntryKeys !== null && (
+              <p className="text-xs mt-2 px-1" style={{ color: s.t3 }}>找到 {filteredEntryKeys.length} 篇相关日记</p>
+            )}
+          </div>
+          <div className="flex items-center justify-between mb-6">
+            <button onClick={() => setCalMonth(new Date(calYear, calMon - 1, 1))}><ChevronLeft size={18} color={s.t3} /></button>
+            <span className="text-sm" style={{ color: s.t1 }}>{calYear}年{calMon + 1}月</span>
+            <button onClick={() => setCalMonth(new Date(calYear, calMon + 1, 1))}><ChevronRight size={18} color={s.t3} /></button>
+          </div>
+          <div className="grid grid-cols-7 mb-1">
+            {['日', '一', '二', '三', '四', '五', '六'].map((d) => (
+              <div key={d} className="text-center text-xs py-2" style={{ color: s.t3 }}>{d}</div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7">
+            {calDays.map((day, i) => {
+              if (!day) return <div key={i} />;
+              const key = `${calYear}-${String(calMon + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+              const has = entryKeysSet.has(key);
+              const isToday = key === todayKey;
+              return (
+                <button key={i} onClick={() => { if (has) { setViewingDate(key); setIsEditing(false); setView('detail'); } }}
+                  className="flex flex-col items-center justify-center py-3 mx-auto rounded-xl"
+                  style={{ background: isToday ? s.accentBg : 'transparent', cursor: has ? 'pointer' : 'default', width: '100%' }}>
+                  <span className="text-sm" style={{ color: isToday ? s.accent : has ? s.t1 : s.t3 }}>{day}</span>
+                  {has && <div className="w-1 h-1 rounded-full mt-1" style={{ background: s.accent }} />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-10">
+            <p className="text-xs tracking-widest mb-4" style={{ color: s.t3 }}>
+              {filteredEntryKeys !== null ? '搜索结果' : '最近的日记'}
+            </p>
+            {listKeys.length === 0 && (
+              <p className="text-center text-sm py-8" style={{ color: s.t3 }}>
+                {filteredEntryKeys !== null ? '没有找到相关内容' : '还没有日记，去写一篇吧'}
+              </p>
+            )}
+            {listKeys.map((key) => {
+              const e = entries[key];
+              if (!e) return null;
+              return (
+                <button key={key} onClick={() => { setViewingDate(key); setIsEditing(false); setView('detail'); }}
+                  className="w-full text-left p-4 rounded-2xl mb-2" style={{ background: s.card, boxShadow: s.shadow }}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs" style={{ color: s.t3 }}>{formatDate(key)}</span>
+                    {e.mood != null && <span className="text-sm">{moods[e.mood].emoji}</span>}
+                  </div>
+                  <p className="text-sm truncate" style={{ color: s.t2 }}>{e.text || '（无文字）'}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    if (view === 'write') {
+      return (
+        <div className="max-w-xl mx-auto px-6 py-6">
+          <div className="flex items-center justify-between mb-8">
+            <button onClick={() => navTo('home')} className="text-sm" style={{ color: s.t3 }}>← 返回</button>
+            <p className="text-xs" style={{ color: s.t3 }}>{dateStr} {dayStr}</p>
+          </div>
+          {fragments.length > 0 && (
+            <div className="mb-6 p-5 rounded-2xl" style={{ background: s.card, boxShadow: s.shadow }}>
+              <p className="text-xs mb-3" style={{ color: s.t3 }}>今天的碎片</p>
+              {fragments.map((f, i) => (
+                <div key={i} className="flex gap-3 mb-2 last:mb-0">
+                  <span className="text-xs shrink-0 mt-0.5" style={{ color: s.t3 }}>{f.time}</span>
+                  <span className="text-sm" style={{ color: s.t2 }}>{f.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mb-6">
+            <p className="text-xs mb-3" style={{ color: s.t3 }}>此刻的心情</p>
+            <div className="flex flex-wrap gap-2">
+              {moods.map((m, i) => (
+                <button key={i} onClick={() => setSelectedMood(selectedMood === i ? null : i)}
+                  className="px-3 py-1.5 rounded-full text-xs"
+                  style={{ background: selectedMood === i ? s.accentBg : s.card, border: `1px solid ${selectedMood === i ? s.accent : s.border}`, color: selectedMood === i ? s.accent : s.t2 }}>
+                  {m.emoji} {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <textarea value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="写点什么吧，长短都好..."
+            className="w-full resize-none outline-none text-base font-light leading-loose rounded-2xl p-5"
+            style={{ minHeight: '200px', background: s.card, border: `1px solid ${s.border}`, color: s.t1, boxShadow: s.shadow }}
+            autoFocus />
+          <div className="flex items-center justify-between mt-5">
+            <span className="text-xs" style={{ color: s.t3 }}>{text.length > 0 ? `${text.length} 字` : ''}</span>
+            <button onClick={handleSave} className="px-6 py-2.5 rounded-full text-sm"
+              style={{ background: saved ? s.accentBg : s.accent, color: saved ? s.accent : '#fff' }}>
+              {saved ? '已保存 ✓' : '保存'}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (view === 'fragment') {
+      return (
+        <div className="max-w-xl mx-auto px-6 py-6">
+          <div className="flex items-center justify-between mb-8">
+            <button onClick={() => navTo('home')} className="text-sm" style={{ color: s.t3 }}>← 返回</button>
+            <p className="text-xs" style={{ color: s.t3 }}>{dateStr}</p>
+          </div>
+          <p className="text-center text-sm font-light mb-8" style={{ color: s.t3 }}>随手记一句，不用想太多</p>
+          <div className="flex gap-2 mb-8">
+            <input value={fragmentInput} onChange={(e) => setFragmentInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addFragment()}
+              placeholder="这一刻在想什么..." className="flex-1 outline-none text-sm px-4 py-3 rounded-xl"
+              style={{ background: s.card, border: `1px solid ${s.border}`, color: s.t1 }} autoFocus />
+            <button onClick={addFragment} className="px-4 py-3 rounded-xl text-sm shrink-0"
+              style={{ background: s.accent, color: '#fff' }}>记下</button>
+          </div>
+          <div className="space-y-2">
+            {[...fragments].reverse().map((f, i) => (
+              <div key={i} className="flex gap-3 p-4 rounded-xl" style={{ background: s.card, boxShadow: s.shadow }}>
+                <span className="text-xs shrink-0 mt-0.5" style={{ color: s.t3 }}>{f.time}</span>
+                <span className="text-sm font-light" style={{ color: s.t2 }}>{f.text}</span>
+              </div>
+            ))}
+          </div>
+          {fragments.length > 0 && (
+            <div className="text-center mt-8">
+              <button onClick={goToWriteFromFragment} className="text-sm" style={{ color: s.accent }}>
+                想多写几句？去写日记 →
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="max-w-xl mx-auto px-6 pt-16 pb-10">
+        <p className="text-center text-xs tracking-widest mb-2" style={{ color: s.t3 }}>{dateStr} · {dayStr}</p>
+        <h1 className="text-center text-2xl font-light mb-12" style={{ color: s.t1 }}>{getGreeting()}</h1>
+        <p className="text-center text-sm font-light mb-14" style={{ color: s.t3 }}>{prompt}</p>
+        <div className="space-y-3 mb-12">
+          <button onClick={startWrite} className="w-full py-4 rounded-2xl text-sm" style={{ background: s.accent, color: '#fff' }}>
+            写日记
+          </button>
+          <button onClick={() => setView('fragment')} className="w-full py-4 rounded-2xl text-sm"
+            style={{ background: s.card, border: `1px solid ${s.border}`, color: s.t2, boxShadow: s.shadow }}>
+            随手记一句
+          </button>
+        </div>
+        <div className="text-center">
+          <span className="text-xs" style={{ color: s.t3 }}>已记录 {Object.keys(entries).length} 篇日记</span>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen pb-20" style={{ background: s.bg }}>
+      <AnimatePresence>
+        {showExportModal && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 flex items-end justify-center" onClick={() => setShowExportModal(false)}>
+            <div className="absolute inset-0" style={{ background: 'rgba(44,42,39,0.25)' }} />
+            <motion.div initial={{ y: 100 }} animate={{ y: 0 }} exit={{ y: 100 }}
+              transition={{ duration: 0.3, ease: [0.25, 0.1, 0.25, 1] }}
+              className="relative w-full max-w-lg rounded-t-3xl p-6 pb-10"
+              style={{ background: s.bg }} onClick={(e) => e.stopPropagation()}>
+              <div className="w-8 h-1 rounded-full mx-auto mb-6" style={{ background: s.border }} />
+              <p className="text-sm mb-5 text-center" style={{ color: s.t1 }}>选择导出格式</p>
+              <div className="space-y-2">
+                <button onClick={() => exportAs('md')} className="w-full py-3.5 rounded-xl text-sm"
+                  style={{ background: s.card, border: `1px solid ${s.border}`, color: s.t1 }}>
+                  Markdown (.md)
+                </button>
+                <button onClick={() => exportAs('txt')} className="w-full py-3.5 rounded-xl text-sm"
+                  style={{ background: s.card, border: `1px solid ${s.border}`, color: s.t1 }}>
+                  纯文本 (.txt)
+                </button>
+              </div>
+              <button onClick={() => setShowExportModal(false)} className="w-full py-3.5 rounded-xl text-sm mt-3" style={{ color: s.t3 }}>
+                取消
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence mode="wait">
+        <motion.div key={viewKey}
+          initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}>
+          {renderView()}
+        </motion.div>
+      </AnimatePresence>
+
+      <Nav />
+    </div>
+  );
+}
